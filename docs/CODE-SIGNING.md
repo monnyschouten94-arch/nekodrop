@@ -14,7 +14,7 @@ The installer `nekodrop-<version>-setup.exe` distributed via [GitHub Releases](h
 
 If Setup finds no supported AirDrop adapter, it selects LAN-only mode and skips the AirDrop driver and its signing certificate.
 
-On the AirDrop path, Setup creates a separate certificate on your PC, adds it to the local machine's Trusted Root Certification Authorities and Trusted Publishers stores, signs the register-proxy catalog and DLL, and deletes the private key. See the [user guide](USAGE.md).
+On the AirDrop path, Setup creates a separate certificate on your PC and adds it to the local machine's Trusted Root Certification Authorities and Trusted Publishers stores. Setup signs the register-proxy catalog and DLL. If the installer includes the WinUSB driver package, Setup also signs its catalog. Setup then deletes the private key. See the [user guide](USAGE.md).
 
 ### Team roles
 
@@ -40,7 +40,7 @@ If an installer has an invalid signature or seems to have been tampered with, do
 
 如果安装程序没有检测到受支持的 AirDrop 网卡，就会进入仅局域网共享模式，跳过 AirDrop 驱动程序的安装，也不会为该驱动程序创建签名证书。
 
-安装 AirDrop 驱动程序时，安装程序会在你的电脑上单独生成一个证书，将它添加到本地计算机的“受信任的根证书颁发机构”和“受信任的发布者”证书存储中，用它为寄存器代理驱动程序的目录文件和 DLL 签名，然后删除私钥。详见[使用指南](USAGE.zh-CN.md)。
+安装 AirDrop 驱动程序时，安装程序会在你的电脑上单独生成一个证书，并将它添加到本地计算机的“受信任的根证书颁发机构”和“受信任的发布者”证书存储中。安装程序会为寄存器代理驱动程序的目录文件和 DLL 签名。如果安装包包含 WinUSB 驱动程序包，还会为该驱动程序包的目录文件签名。随后，安装程序会删除私钥。详见[使用指南](USAGE.zh-CN.md)。
 
 ### 团队分工
 
