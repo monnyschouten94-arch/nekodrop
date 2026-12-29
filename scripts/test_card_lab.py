@@ -42,6 +42,20 @@ class Lab(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 lab.scaffold(path)
 
+    def test_board_only_manifest_rejects_extra_unscoped_inf_id(self):
+        original = lab.read
+        for suffix in ("", "&REV_01"):
+            with self.subTest(suffix=suffix):
+                extra = r"%DeviceDescQca% = RegProxy, PCI\VEN_17CB&DEV_1107" + suffix
+
+                def fake_read(name):
+                    text = original(name)
+                    return text + "\n" + extra + "\n" if name == lab.PCI else text
+
+                with mock.patch.object(lab, "read", side_effect=fake_read):
+                    with self.assertRaisesRegex(ValueError, "SUBSYS disagree for PCI:17CB:1107"):
+                        lab.table()
+
     def test_multiple_verified_boards_same_device_id(self):
         orig_read = lab.read
         def fake_read(name):

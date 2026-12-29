@@ -74,8 +74,9 @@ def table():
             key, suffix, _ = parse_id(hw)
             if source == PCI:
                 pci_ids.add(key)
-                if suffix:
-                    pci_boards.setdefault(key, set()).add(suffix)
+                # Keep the empty suffix: a board-only manifest must reject a
+                # chip-wide INF entry even when all exact board IDs are present.
+                pci_boards.setdefault(key, set()).add(suffix)
             if key in rows:
                 continue
             match = re.search(r"'"+key[4:]+r"' = @\('supported-rtl(?:-usb)?', '([^']+)'",install)
