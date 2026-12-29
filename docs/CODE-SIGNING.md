@@ -12,7 +12,9 @@ nekodrop 的代码签名由 [SignPath.io](https://about.signpath.io/) 免费提�
 
 The installer `nekodrop-<version>-setup.exe` distributed via [GitHub Releases](https://github.com/zheznanohana/nekodrop/releases) and the official website [nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/en/) — the only official download channels. It is built from this repository by [GitHub Actions](../.github/workflows/build.yml), which submits it to SignPath. SignPath holds the private key for the installer's certificate; it is never in the repository or on a maintainer's computer.
 
-During installation, nekodrop also creates a certificate on your own PC for its small register-proxy driver and then deletes the private key. That certificate is separate from this policy; see the [user guide](USAGE.md).
+If Setup finds no supported AirDrop adapter, it selects LAN-only mode and skips the AirDrop driver and its signing certificate.
+
+On the AirDrop path, Setup creates a separate certificate on your PC, adds it to the local machine's Trusted Root Certification Authorities and Trusted Publishers stores, signs the register-proxy catalog and DLL, and deletes the private key. See the [user guide](USAGE.md).
 
 ### Team roles
 
@@ -36,7 +38,9 @@ If an installer has an invalid signature or seems to have been tampered with, do
 
 [GitHub Releases](https://github.com/zheznanohana/nekodrop/releases) 与官方主页 [nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/) 提供的安装包 `nekodrop-<版本>-setup.exe`，这两处为仅有的官方下载渠道。安装包由 [GitHub Actions](../.github/workflows/build.yml) 从本仓库构建，再提交给 SignPath 签名。安装包证书的私钥由 SignPath 保管，不在仓库里，也不在维护者的电脑上。
 
-安装时，nekodrop 还会在你自己的电脑上生成一个证书，用来给小小的寄存器代理驱动签名，然后删除私钥。它和本政策里的证书无关，详见[使用指南](USAGE.zh-CN.md)。
+如果安装程序没有检测到受支持的 AirDrop 网卡，就会进入仅局域网共享模式，跳过 AirDrop 驱动程序的安装，也不会为该驱动程序创建签名证书。
+
+安装 AirDrop 驱动程序时，安装程序会在你的电脑上单独生成一个证书，将它添加到本地计算机的“受信任的根证书颁发机构”和“受信任的发布者”证书存储中，用它为寄存器代理驱动程序的目录文件和 DLL 签名，然后删除私钥。详见[使用指南](USAGE.zh-CN.md)。
 
 ### 团队分工
 
