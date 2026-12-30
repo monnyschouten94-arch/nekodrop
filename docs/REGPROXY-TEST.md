@@ -47,3 +47,32 @@ If [PnPUtil](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/
 
 Report the first observed registration and any residue. Attribute a cause only with supporting events.
 This procedure does not test adapter takeover, Wi-Fi recovery or AirDrop.
+
+## Separate offline check for Windows 11 x64
+
+Keep the shipping INF for Windows 10 (see [#18](https://github.com/zheznanohana/nekodrop/issues/18)).
+To investigate [InfVerif 2084](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/inf-verif-error-2084),
+[generate a test INF](../scripts/regproxy_win11.py) from the desktop source.
+It uses [the system WUDFRd service](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/adding-the-reflector)
+and [targets x64 workstations from build 22000](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/inf-manufacturer-section).
+The class, permissions and PCI entries carry over from the source. Both LF and CRLF inputs produce LF output.
+Repeat the WDK checks whenever the input INF or the DLL changes, including changes to the board list.
+
+From the repo root, use Python 3 and a WDK prompt with InfVerif on PATH. Use a fresh directory outside the checkout.
+
+```powershell
+$dir = Join-Path $env:TEMP ("regproxy-" + [guid]::NewGuid())
+python -B scripts/regproxy_win11.py $dir
+if ($LASTEXITCODE) { throw "INF generation failed" }
+$inf = Join-Path $dir 'winawdl_regproxy.inf'
+InfVerif /h /v $inf
+if ($LASTEXITCODE) { throw "InfVerif failed" }
+```
+
+Record the WDK version, ruleset and diagnostics. For a package check, place only the matching locally built
+`winawdl_regproxy.dll` beside the INF and run `Inf2Cat "/driver:$dir" /os:10_25H2_X64 /nocat` with a kit supporting that target.
+An INF-only directory should fail the package check with a missing DLL (22.9.1 on the tested kit).
+Run `python -B scripts/test_regproxy_win11.py` for the transformation tests without a WDK.
+
+Do not sign, stage or install this copy, or use it for run B. A clean validation result does not establish
+Microsoft acceptance, class registration or hardware support.
