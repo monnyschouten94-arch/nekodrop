@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Write a separate Windows 11 x64 register-proxy INF for offline WDK checks."""
 import argparse
+from contextlib import contextmanager, suppress
+from os import fstat
+from os.path import samestat
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,16 +56,49 @@ def render(source):
     return "\n".join(lines) + "\n"
 
 
+@contextmanager
+def file_step(stage):
+    """Keep the operation and errno without exposing paths in diagnostics."""
+    try:
+        yield
+    except OSError as error:
+        raise OSError(error.errno, stage) from None
+
+
 def write_fixture(directory):
     # A case-insensitive filesystem can spell the same parent several ways.
-    parent = directory.parent.resolve(strict=True)
-    if directory.resolve() == ROOT or any(p.samefile(ROOT) for p in (parent, *parent.parents)):
-        raise ValueError("Choose a new directory outside the checkout")
-    data = render(INF.read_bytes().decode("ascii")).encode("ascii")
-    directory.mkdir()
+    with file_step("Check output directory"):
+        try:
+            parent = directory.parent.resolve(strict=True)
+            destination = directory.resolve()
+        except RuntimeError:  # Older pathlib versions include the path in symlink-loop errors.
+            raise ValueError("Cannot resolve output directory") from None
+        if destination == ROOT or any(p.samefile(ROOT) for p in (parent, *parent.parents)):
+            raise ValueError("Choose a new directory outside the checkout")
+    with file_step("Read source INF"):
+        data = INF.read_bytes()
+    try:
+        source = data.decode("ascii")
+    except UnicodeDecodeError:
+        raise ValueError(f"{INF.name} contains non-ASCII bytes") from None
+    data = render(source).encode("ascii")
     target = directory / INF.name
-    with target.open("xb") as out:
-        out.write(data)
+    with file_step("Create output directory"):
+        directory.mkdir()
+    with file_step("Write test INF"):
+        created = None
+        try:
+            with target.open("xb") as out:
+                created = fstat(out.fileno())
+                out.write(data)
+        except OSError:
+            # Preserve the write error. Never remove a pre-existing file or a non-empty directory.
+            with suppress(OSError):
+                if created is not None and samestat(created, target.lstat()):
+                    target.unlink()
+            with suppress(OSError):
+                directory.rmdir()
+            raise
     return target
 
 

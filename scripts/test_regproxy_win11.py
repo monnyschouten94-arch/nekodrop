@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import errno
+import subprocess
+import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -63,6 +67,84 @@ class Win11Inf(unittest.TestCase):
                         with self.subTest(name=name), self.assertRaises(ValueError):
                             lab.write_fixture(alias / "driver" / "win11-fixture")
             self.assertFalse((root / "driver" / "win11-fixture").exists())
+
+    def test_cli_error_omits_private_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "private-directory"
+            directory.mkdir()
+            result = subprocess.run(
+                [sys.executable, "-IB", lab.__file__, str(directory)], capture_output=True, text=True
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn(directory.name, result.stderr)
+            self.assertIn(f"[Errno {errno.EEXIST}] Create output directory", result.stderr)
+            self.assertTrue(directory.is_dir())
+
+    def test_resolve_error_omits_private_path(self):
+        with mock.patch.object(Path, "resolve", side_effect=RuntimeError("loop in private-directory")):
+            with self.assertRaisesRegex(ValueError, "^Cannot resolve output directory$"):
+                lab.write_fixture(Path("private-directory"))
+
+    def test_non_ascii_names_only_source_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / lab.INF.name
+            source.write_bytes(b"; \xff")
+            directory = Path(tmp) / "offline"
+            with mock.patch.object(lab, "INF", source), self.assertRaises(ValueError) as caught:
+                lab.write_fixture(directory)
+            self.assertEqual(str(caught.exception), f"{source.name} contains non-ASCII bytes")
+            self.assertFalse(directory.exists())
+
+    def test_partial_write_only_removes_our_file(self):
+        real_open = Path.open
+
+        @contextmanager
+        def disk_full(path, mode):
+            if mode != "xb":
+                with real_open(path, mode) as stream:
+                    yield stream
+                return
+            # Simulate replacement before the first stat, even where open files cannot move.
+            with real_open(path.with_suffix(".moved") if swapped else path, mode) as stream:
+                if swapped:
+                    path.write_bytes(b"other")
+                stream.write(b"partial")
+                failed = mock.Mock(wraps=stream)
+                failed.write.side_effect = OSError(errno.ENOSPC, "disk full", str(path))
+                yield failed
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for swapped in (False, True):
+                directory = Path(tmp) / str(swapped)
+                with mock.patch.object(Path, "open", disk_full), self.assertRaises(OSError) as caught:
+                    lab.write_fixture(directory)
+                self.assertEqual(caught.exception.errno, errno.ENOSPC)
+                self.assertEqual(caught.exception.strerror, "Write test INF")
+                self.assertIsNone(caught.exception.filename)
+                if swapped:
+                    self.assertEqual((directory / lab.INF.name).read_bytes(), b"other")
+                else:
+                    self.assertFalse(directory.exists())
+
+    def test_open_failure_removes_only_empty_directory(self):
+        real_open = Path.open
+
+        def denied(path, mode):
+            if mode == "xb":
+                if collision:
+                    path.write_bytes(b"other")
+                raise PermissionError(errno.EACCES, "denied", str(path))
+            return real_open(path, mode)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for collision in (False, True):
+                directory = Path(tmp) / str(collision)
+                with mock.patch.object(Path, "open", denied), self.assertRaises(PermissionError):
+                    lab.write_fixture(directory)
+                if collision:
+                    self.assertEqual((directory / lab.INF.name).read_bytes(), b"other")
+                else:
+                    self.assertFalse(directory.exists())
 
     def test_new_directory_only(self):
         original = lab.INF.read_bytes()
