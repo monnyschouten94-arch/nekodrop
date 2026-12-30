@@ -70,7 +70,12 @@ def write_fixture(directory):
     with file_step("Check output directory"):
         try:
             parent = directory.parent.resolve(strict=True)
-            destination = directory.resolve()
+            # Resolve the parent once. Leave the final component for exclusive mkdir,
+            # so an existing link (including a dangling one) is never followed.
+            destination = parent / directory.name
+            # A Windows leaf such as D:offline can change drives when joined.
+            if destination.parent != parent or destination.name != directory.name:
+                raise ValueError("Invalid output directory name")
         except RuntimeError:  # Older pathlib versions include the path in symlink-loop errors.
             raise ValueError("Cannot resolve output directory") from None
         if destination == ROOT or any(p.samefile(ROOT) for p in (parent, *parent.parents)):
@@ -82,22 +87,29 @@ def write_fixture(directory):
     except UnicodeDecodeError:
         raise ValueError(f"{INF.name} contains non-ASCII bytes") from None
     data = render(source).encode("ascii")
-    target = directory / INF.name
+    target = destination / INF.name
     with file_step("Create output directory"):
-        directory.mkdir()
+        destination.mkdir()
     with file_step("Write test INF"):
         created = None
         try:
             with target.open("xb") as out:
-                created = fstat(out.fileno())
+                try:
+                    created = fstat(out.fileno())
+                except BaseException:
+                    # Retry only for rollback, while the original handle is still open.
+                    # If identity stays unknown, never guess from the pathname.
+                    with suppress(OSError):
+                        created = fstat(out.fileno())
+                    raise
                 out.write(data)
-        except OSError:
-            # Preserve the write error. Never remove a pre-existing file or a non-empty directory.
+        except BaseException:
+            # Propagate interruptions too. Never remove a pre-existing file or a non-empty directory.
             with suppress(OSError):
                 if created is not None and samestat(created, target.lstat()):
                     target.unlink()
             with suppress(OSError):
-                directory.rmdir()
+                destination.rmdir()
             raise
     return target
 

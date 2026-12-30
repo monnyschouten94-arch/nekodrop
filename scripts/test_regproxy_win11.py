@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 import regproxy_win11 as lab
@@ -94,6 +94,70 @@ class Win11Inf(unittest.TestCase):
                 lab.write_fixture(directory)
             self.assertEqual(str(caught.exception), f"{source.name} contains non-ASCII bytes")
             self.assertFalse(directory.exists())
+
+    def test_use_checked_parent_even_if_alias_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            checked, alias = base / "checked", base / "alias"
+            checked.mkdir()
+            alias.mkdir()
+            resolve = Path.resolve
+
+            # Model a directory link retargeted after resolution, without link privileges.
+            def redirect(path, *args, **kwargs):
+                if path == alias:
+                    return checked
+                return resolve(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "resolve", redirect):
+                output = lab.write_fixture(alias / "offline")
+            self.assertEqual(output, checked / "offline" / lab.INF.name)
+            self.assertTrue(output.is_file())
+            self.assertEqual(list(alias.iterdir()), [])
+
+    def test_reject_drive_in_final_component(self):
+        # Exercise Windows join semantics on every host, without touching a drive.
+        parent = PureWindowsPath("C:/staging")
+        with mock.patch.object(Path, "resolve", return_value=parent):
+            for name in ("C:offline", "D:offline"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "directory name"):
+                    lab.write_fixture(Path("staging/" + name))
+
+    def test_interrupted_write_cleans_up_and_propagates(self):
+        real_open = Path.open
+
+        @contextmanager
+        def interrupted(path, mode):
+            with real_open(path, mode) as stream:
+                if mode != "xb":
+                    yield stream
+                    return
+                stream.write(b"partial")
+                failed = mock.Mock(wraps=stream)
+                failed.write.side_effect = KeyboardInterrupt
+                yield failed
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "offline"
+            with mock.patch.object(Path, "open", interrupted), self.assertRaises(KeyboardInterrupt):
+                lab.write_fixture(directory)
+            self.assertFalse(directory.exists())
+
+    def test_first_fstat_error_cleans_up_only_verified_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for recover in (True, False):
+                directory = Path(tmp) / str(recover)
+                failure = OSError(errno.EIO, "metadata unavailable", str(directory))
+                retry = mock.DEFAULT if recover else PermissionError(errno.EACCES, "still unavailable")
+                with mock.patch.object(lab, "fstat", wraps=lab.fstat, side_effect=[failure, retry]):
+                    with self.assertRaises(OSError) as caught:
+                        lab.write_fixture(directory)
+                self.assertEqual(caught.exception.errno, errno.EIO)
+                self.assertIsNone(caught.exception.filename)
+                if recover:
+                    self.assertFalse(directory.exists())
+                else:
+                    self.assertEqual((directory / lab.INF.name).read_bytes(), b"")
 
     def test_partial_write_only_removes_our_file(self):
         real_open = Path.open
